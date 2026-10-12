@@ -64,6 +64,21 @@ const normalizeURL = (url: string, ignoreHash = false, addSlash = false): string
   return parsedURL.href
 }
 
+// a page is in the scope of a base URL if it has the same origin and its path starts with the base path
+// parsed comparison: a string prefix test accepts https://site.com.evil.com or https://site.com@evil.com
+export const isInScope = (url: string, baseURL: string): boolean => {
+  let parsedURL: URL, parsedBaseURL: URL
+  try {
+    parsedURL = new URL(url)
+    parsedBaseURL = new URL(baseURL)
+  } catch {
+    return false
+  }
+  if (parsedURL.origin !== parsedBaseURL.origin) return false
+  const pathOf = (u: URL) => u.pathname + u.search + u.hash
+  return pathOf(parsedURL).startsWith(pathOf(parsedBaseURL))
+}
+
 const getId = async (page: { url: string }): Promise<string> => {
   return createHash('sha256').update(normalizeURL(page.url)).digest('base64url').slice(0, 20)
 }
@@ -114,7 +129,7 @@ class PagesIterator {
 
   async push (page: Page | string) {
     if (typeof page === 'string') page = { url: page }
-    if (!this.processingConfig.baseURLs?.find((b: string) => page.url.startsWith(b))) return
+    if (!this.processingConfig.baseURLs?.find((b: string) => isInScope(page.url, b))) return
     page.parsedURL = page.parsedURL || new URL(page.url)
     if (page.parsedURL.hash) return
     if (this.excludeURLPatterns.find((p: any) => p.match(page.parsedURL!.pathname) && p.hostname === page.parsedURL!.hostname)) {
@@ -171,6 +186,11 @@ export const run = async (context: ProcessingContext<ProcessingConfig>) => {
       const response = await axios.get(origin + '/robots.txt')
       robots[origin] = (robotsParser as any)(origin + '/robots.txt', response.data)
       for (const sitemap of robots[origin].getSitemaps()) {
+        // robots.txt is remote content, only follow the sitemaps it declares on its own origin
+        if (!isInScope(sitemap, origin)) {
+          await log.warning(`ignore sitemap found in robots.txt on another origin ${sitemap}`)
+          continue
+        }
         if (!sitemaps.includes(sitemap)) {
           await log.info(`add sitemap found in robots.txt ${sitemap}`)
           sitemaps.push(sitemap)

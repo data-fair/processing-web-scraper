@@ -5,6 +5,24 @@ import config from 'config'
 import testUtils from '@data-fair/lib-processing-dev/tests-utils.js'
 import eventPromise from '@data-fair/lib-utils/event-promise.js'
 import * as webScraperPlugin from '../index.ts'
+import { isInScope } from '../lib/scraper.ts'
+
+describe('Crawl scope', () => {
+  it('should accept pages under a base URL', () => {
+    assert.ok(isInScope('https://site.com/', 'https://site.com'))
+    assert.ok(isInScope('https://site.com/docs/page.html', 'https://site.com/docs/'))
+    assert.ok(isInScope('https://site.com/sitemap.xml', 'https://site.com'))
+  })
+
+  it('should refuse pages on another origin', () => {
+    assert.ok(!isInScope('https://site.com.evil.com/', 'https://site.com'))
+    assert.ok(!isInScope('https://site.com@evil.com/', 'https://site.com'))
+    assert.ok(!isInScope('http://site.com/', 'https://site.com'))
+    assert.ok(!isInScope('https://site.com:8443/', 'https://site.com'))
+    assert.ok(!isInScope('https://site.com/other/', 'https://site.com/docs/'))
+    assert.ok(!isInScope('not a url', 'https://site.com'))
+  })
+})
 
 describe('Web scraper processing', () => {
   let server: any
